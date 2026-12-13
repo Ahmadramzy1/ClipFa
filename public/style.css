@@ -120,7 +120,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent)}
 #clipTitle{overflow-wrap:anywhere}
 .tools{gap:6px;flex:none}
 #toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);border-radius:12px;background:#30323a;padding:11px 25px;box-shadow:0 4px 24px #0008;z-index:5}
-.fallback{background:linear-gradient(135deg,#2c1a3e,#211634 60%,#11322c);display:grid;place-items:center;align-content:center;gap:6px;font-size:14px;font-weight:600;color:#e3d5fd}
+.fallback{position:absolute;inset:0;background:linear-gradient(135deg,#2c1a3e,#211634 60%,#11322c);display:grid;place-items:center;align-content:center;gap:6px;font-size:14px;font-weight:600;color:#e3d5fd}
 .fallback svg{width:33px;height:33px;color:#a8ff82}
 .fallback small{font-size:12px;color:#bab6cf}
 @media(max-width:1100px){

@@ -122,3 +122,27 @@ test('Distinct returning channels do not shrink the stored list',async()=>{
  assert.deepEqual(third.registry.map(c=>c.slug),['one','three','two'])
  assert.equal(third.channels.length,1)
 })
+
+test('Pages manual scan checks live and saved channels, without requesting StreamFa',async()=>{
+ const old=await run(empty,async u=>u.includes('streamfa')?[channel('saved')]:{clips:[]})
+ const latest=await run(old,async u=>u.includes('streamfa')?[channel('live')]:{clips:[]})
+ const visited=[]
+ const manual=await refresh(latest,{discover:false,pause:0,now:now+HOUR,get:async u=>{
+   visited.push(new URL(u).hostname)
+   return {clips:[clip(u.includes('/saved/')?'past':'current')]}
+ }})
+ assert.deepEqual(visited,['kick.com','kick.com'])
+ assert.equal(manual.added,2)
+ assert.equal(manual.registry.length,2)
+ assert.equal(manual.channels.length,1)
+ assert.equal(manual.channels[0].slug,'live')
+})
+test('Pages assets resolve under the project path and the cron matches Tehran time',async()=>{
+ const {readFile}=await import('node:fs/promises')
+ const html=await readFile(new URL('public/index.html',import.meta.url),'utf8')
+ assert.doesNotMatch(html,/(?:href|src)="\//)
+ const workflow=await readFile(new URL('.github/workflows/pages.yml',import.meta.url),'utf8')
+ const slots=Array.from(workflow.matchAll(/cron: '(\d+) ([\d,]+) \* \* \*'/g))
+   .flatMap(([,m,h])=>h.split(',').map(hr=>(Number(hr)*60+Number(m)+210)%1440)).sort((a,b)=>a-b)
+ assert.deepEqual(slots,[0,960,990,1020,1380,1410])
+})
