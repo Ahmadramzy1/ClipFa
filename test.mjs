@@ -123,7 +123,7 @@ test('Distinct returning channels do not shrink the stored list',async()=>{
  assert.equal(third.channels.length,1)
 })
 
-test('Pages manual scan checks live and saved channels, without requesting StreamFa',async()=>{
+test('Clip phase uses the refreshed list without repeating discovery',async()=>{
  const old=await run(empty,async u=>u.includes('streamfa')?[channel('saved')]:{clips:[]})
  const latest=await run(old,async u=>u.includes('streamfa')?[channel('live')]:{clips:[]})
  const visited=[]
@@ -145,4 +145,54 @@ test('Pages assets resolve under the project path and the cron matches Tehran ti
  const slots=Array.from(workflow.matchAll(/cron: '(\d+) ([\d,]+) \* \* \*'/g))
    .flatMap(([,m,h])=>h.split(',').map(hr=>(Number(hr)*60+Number(m)+210)%1440)).sort((a,b)=>a-b)
  assert.deepEqual(slots,[0,960,990,1020,1380,1410])
+})
+
+test('Pages reload and manual refresh request StreamFa before scanning clips and preserve offline channels',async t=>{
+ const {mkdtemp,copyFile,rm}=await import('node:fs/promises')
+ const {tmpdir}=await import('node:os')
+ const {join}=await import('node:path')
+ const {pathToFileURL}=await import('node:url')
+ const dir=await mkdtemp(join(tmpdir(),'clipfa-test-'))
+ t.after(()=>rm(dir,{recursive:true,force:true}))
+ for(const name of ['package.json','public/pages.js','public/core.js','public/live.js','schedule.mjs']){
+   await copyFile(new URL(name,import.meta.url),join(dir,name.split('/').pop().replace('schedule.mjs','schedule.js')))
+ }
+ const calls=[],storage=new Map()
+ const response=body=>({ok:true,json:async()=>body})
+ let rows=[channel('first')]
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+   if(url.startsWith('./feed.json'))return response(empty)
+   if(url.startsWith('https://kick.com/')){
+     calls.push(new URL(url).pathname.split('/')[4])
+     return response({clips:[]})
+   }
+   assert.match(url,/^https:\/\/proxy\.cors\.dev\/https:\/\/streamfa\.com\/api\/streams\/live\?ts=\d+$/)
+   assert.equal(options.cache,'no-store')
+   assert.equal(options.credentials,'omit')
+   calls.push('streamfa')
+   return response(rows)
+ })
+ const original=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)}})
+ t.after(()=>{if(original)Object.defineProperty(globalThis,'localStorage',original);else delete globalThis.localStorage})
+ const path=pathToFileURL(join(dir,'pages.js')).href
+ const page=await import(path)
+ assert.equal((await page.read(true)).channels[0].slug,'first')
+ rows=[channel('second')]
+ await page.scanKnown(()=>{},state=>{
+   calls.push('render')
+   assert.deepEqual(state.channels.map(c=>c.slug),['second'])
+   assert.equal(state.registry.length,2)
+ })
+ assert.deepEqual(calls,['streamfa','streamfa','render','second','first'])
+ rows={error:true}
+ const reloaded=await import(path+'?reload')
+ const cached=await reloaded.read(true)
+ assert.equal(cached.sourceError,true)
+ assert.equal(cached.channels[0].slug,'second')
+ rows=[]
+ const quiet=await reloaded.read(true)
+ assert.equal(quiet.sourceError,false)
+ assert.equal(quiet.channels.length,0)
+ assert.equal(quiet.registry.length,2)
 })

@@ -89,11 +89,13 @@ export function retryDelay(header,now){
   const date=Date.parse(header)
   return date>now ? date-now : 65000
 }
-export async function refresh(old,{get=getJSON,now=Date.now(),pause=850,progress=()=>{},wait=sleep,discover=true}={}){
+export async function refresh(old,{get=getJSON,now=Date.now(),pause=850,progress=()=>{},wait=sleep,discover=true,onChannels=()=>{}}={}){
   let channels=old.channels,sourceError=false
   if(discover)try{channels=liveChannels(await get('https://streamfa.com/api/streams/live'))}
   catch(e){sourceError=true;console.warn('StreamFa',e.message)}
   const registry=registryFor(old,sourceError||!discover?[]:channels,now)
+  const liveAt=discover&&!sourceError?now:old.liveAt||old.updated
+  onChannels({channels,registry,liveAt,sourceError})
   const archive=new Map(unexpired(old.clips,now).map(c=>[c.id,c]))
   const online=new Set(channels.map(c=>c.slug))
   const jobs=[...channels,...registry.filter(c=>!online.has(c.slug))]
@@ -140,5 +142,5 @@ export async function refresh(old,{get=getJSON,now=Date.now(),pause=850,progress
   await Promise.all(Array.from({length:3},worker))
   const clips=[...archive.values()].sort((a,b)=>b.created-a.created)
   const success=jobs.length?failed<jobs.length:!sourceError
-  return {channels,registry,clips,updated:success?now:old.updated,attempt:now,sourceError,failed,added,checked:jobs.length}
+  return {channels,registry,liveAt,clips,updated:success?now:old.updated,attempt:now,sourceError,failed,added,checked:jobs.length}
 }

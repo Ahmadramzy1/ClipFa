@@ -1,6 +1,7 @@
 import http from 'node:http'
 import {readFile} from 'node:fs/promises'
 import {load,sync,registryFor,unexpired,persist,RETENTION} from './collector.mjs'
+import {fetchLive,mergeLive} from './public/live.js'
 import {scheduler} from './schedule.mjs'
 
 const host=process.env.HOST || '127.0.0.1', port=Number(process.env.PORT||4317)
@@ -14,7 +15,8 @@ function serialize(task){
 }
 const clock=scheduler(Date.now(),()=>serialize(async()=>{
   try{
-    state=await sync(state,p=>progress=p)
+    const next=await sync(state,p=>progress=p,listing=>{state=mergeLive(state,listing)})
+    state=mergeLive(next,state)
     storageError=false
   }finally{progress=null}
 }))
@@ -39,7 +41,7 @@ const server=http.createServer(async(req,res)=>{
   res.setHeader('Referrer-Policy','no-referrer')
   res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' https://*.kick.com; media-src 'self' blob: https://*.kick.com; connect-src 'self' https://*.kick.com; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
   try{
-    const path=new URL(req.url,'http://localhost').pathname
+    const {pathname:path,searchParams}=new URL(req.url,'http://localhost')
     if(path==='/api/refresh' && req.method==='POST'){
       if(req.headers['x-clipfa-refresh']!=='1'||req.headers['sec-fetch-site']==='cross-site')return res.writeHead(403).end()
       const started=clock.manual()
@@ -47,6 +49,13 @@ const server=http.createServer(async(req,res)=>{
     }
     if(!['GET','HEAD'].includes(req.method))return res.writeHead(405).end()
     if(path==='/api/feed'){
+      if(req.method==='GET' && searchParams.get('live')==='1'){
+        try{
+          const listing=await fetchLive()
+          state=mergeLive(state,listing)
+          void serialize(()=>persist(state))
+        }catch(e){state={...state,sourceError:true}}
+      }
       return json(res,{...state,clips:unexpired(state.clips),busy:clock.busy,progress,next:clock.next,storageError})
     }
     const name=path==='/'?'index.html':path.slice(1)

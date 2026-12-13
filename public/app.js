@@ -15,6 +15,7 @@ function ago(t){
 function lengthLabel(seconds){
   return [Math.floor(seconds/60),seconds%60].map(x=>String(x).padStart(2,'0')).join(':')
 }
+let gettingLive=false
 let scope='online',manual=false,requestNo=0
 let data={channels:[],clips:[],registry:[]},tab='clips',order='popular',filter={},limit=24,bookmarks=[],currentClip,player,msgTimer,refreshTimer
 try{bookmarks=JSON.parse(localStorage.getItem('clipfa.saved')||'[]').map(c=>typeof c==='string'?c:c.id).filter(Boolean)}catch{}
@@ -145,7 +146,7 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button')
  if(!b)return
  if(b.classList.contains('close'))b.closest('dialog').close()
- if(b.dataset.tab){tab=b.dataset.tab;scope='online';reset()}
+ if(b.dataset.tab){tab=b.dataset.tab;scope='online';reset();if(tab==='live'&&!manual&&!gettingLive&&Date.now()-(data.liveAt||0)>60000)update(true)}
  if(b.dataset.scope){scope=b.dataset.scope;reset()}
  if(b.dataset.order){order=b.dataset.order;limit=24;render()}
  if(b.id==='undo'){filter={};render()}
@@ -240,11 +241,19 @@ $('#refresh').onclick=async()=>{
      clearTimeout(refreshTimer)
      const status=$('#activity')
      status.hidden=false
-     status.textContent='در حال دریافت آخرین فهرست منتشرشده…'
+     status.textContent='در حال دریافت استریمرهای زنده از استریم‌فا…'
      const client=await publicFeed
      await client.scanKnown(p=>{
        status.textContent='بررسی '+num(p.done)+' از '+num(p.total)+' کانال در این مرورگر · '+num(p.added)+' کلیپ جدید'
        if(p.retryAt>Date.now())status.textContent+=' · مکث به درخواست KICK'
+     },snapshot=>{
+       data=snapshot
+       showLive()
+       render()
+       if(data.sourceError){
+         $('#notice').hidden=false
+         $('#notice').textContent='فهرست تازهٔ استریم‌فا دریافت نشد. بررسی با فهرست قبلی ادامه دارد.'
+       }else $('#notice').hidden=true
      })
      await update()
      return
@@ -260,26 +269,37 @@ $('#refresh').onclick=async()=>{
    refreshTimer=setTimeout(update,15000)
  }
 }
-async function update(){
+function showLive(){
+ const title=data.liveAt||data.updated?num(data.channels.length)+' استریمر زنده':'استریمرهای زنده'
+ $('#online').textContent=title
+ const t=data.liveAt||data.updated
+ $('#liveCount').title=t?'آخرین دریافت از استریم‌فا در ساعت '+time(t)+' به وقت تهران':'استریم‌فا'
+ $('#stamp').textContent=t?'فهرست زنده · '+time(t):'در انتظار استریم‌فا'
+ $('#summary').textContent=num(data.registry.length)+' استریمر در فهرست دائمی · '+num(data.clips.length)+' کلیپ در آرشیو'+(data.updated?' · آخرین بررسی کلیپ‌ها '+ago(data.updated):'')
+}
+async function update(fresh=false){
  clearTimeout(refreshTimer)
+ gettingLive=fresh
+ if(fresh){
+   $('#online').textContent='دریافت از استریم‌فا…'
+   refreshState(true)
+ }
  const seq=++requestNo
  try{
-  const nextData=pages?await (await publicFeed).read():await fetch('/api/feed',{cache:'no-store'}).then(r=>{
+  const nextData=pages?await (await publicFeed).read(fresh):await fetch(fresh?'/api/feed?live=1':'/api/feed',{cache:'no-store'}).then(r=>{
    if(!r.ok)throw Error()
    return r.json()
   })
   if(seq!==requestNo)return
-  const changed=!data.attempt || nextData.attempt!==data.attempt || data.clips.length!==nextData.clips.length
+  const changed=!data.attempt || nextData.attempt!==data.attempt || data.clips.length!==nextData.clips.length||data.liveAt!==nextData.liveAt
   data=nextData
   const ids=new Set(data.clips.map(c=>c.id))
   bookmarks=bookmarks.filter(id=>ids.has(id))
   try{localStorage.setItem('clipfa.saved',JSON.stringify(bookmarks))}catch{}
   if(currentClip&&!ids.has(currentClip.id))modal.close()
-  $('#online').textContent=data.updated?num(data.channels.length)+' استریمر زنده':'استریمرهای زنده'
-  $('#stamp').textContent=data.updated?'آخرین بررسی '+ago(data.updated):'هنوز بررسی نشده'
-  $('#upcoming').textContent='نوبت بعدی '+time(data.next)+' به وقت تهران'
+  showLive()
+  $('#upcoming').textContent='کلیپ‌ها · '+time(data.next)+' به وقت تهران'
   $('#next').textContent='نوبت بعدی ساعت '+time(data.next)+' به وقت تهران'
-  $('#summary').textContent=num(data.registry.length)+' استریمر در فهرست دائمی · '+num(data.clips.length)+' کلیپ در آرشیو'
   const p=data.progress
   const status=$('#activity')
   if(data.busy){
@@ -298,19 +318,23 @@ async function update(){
   const problems=[]
   if(pages&&data.published&&Date.now()-data.published>18*3600000)problems.push('فهرست عمومی دیر به‌روز شده است. برای بررسی کانال‌های شناخته‌شده، به‌روزرسانی دستی را بزنید.')
   if(data.storageError)problems.push('ثبت اطلاعات روی سرور انجام نشد.')
-  if(data.sourceError)problems.push('استریم‌فا پاسخ نداد. کانال‌های ذخیره‌شده بررسی شدند و وضعیت زنده مربوط به آخرین اتصال است.')
+  if(data.sourceError)problems.push('فهرست جدید استریم‌فا در دسترس نیست. آخرین فهرست ذخیره‌شده نمایش داده می‌شود.')
   if(data.failed&&!data.busy)problems.push('دریافت کلیپ برای '+num(data.failed)+' کانال کامل نشد. اطلاعات قبلی حفظ شده است.')
   $('#notice').hidden=!problems.length
   $('#notice').textContent=problems.join(' ')
-  if(changed||!data.busy)render()
+  if(fresh||changed||!data.busy||data.progress?.done===0)render()
  }catch(error){
   if(seq!==requestNo)return
+  manual=false
+  refreshState(false)
+  showLive()
   console.warn('Feed update',error.message)
   $('#notice').hidden=false;$('#notice').textContent='فهرست به‌روز نشد. تلاش دوباره خودکار است.'
  }
  if(seq!==requestNo)return
+ gettingLive=false
  const expires=(data.clips.at(-1)?.created||Date.now())+72*3600000
  refreshTimer=setTimeout(update,data.busy||manual?2000:Math.min(60000,Math.max(1500,Math.min(data.next||Infinity,expires)-Date.now()+1200)))
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!manual)update()})
-update()
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!manual&&!gettingLive)update()})
+update(true)

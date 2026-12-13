@@ -1,12 +1,22 @@
-# کلیپ‌فا
+# [کلیپ‌فا | ClipFa](https://ahmadramzy1.github.io/ClipFa/)
 
-کلیپ‌های عمومی پخش‌های فارسی KICK را از روی فهرست زندهٔ [استریم‌فا](https://streamfa.com/) پیدا می‌کند. ورود کاربر و کلید API برای این نسخه لازم نیست.
+## کلیپ‌فا چطور کار می‌کند؟
 
-## [مشاهدهٔ کلیپ‌فا](https://ahmadramzy1.github.io/ClipFa/)
+کلیپ‌فا برای پیدا کردن استریمرهای فارسی‌زبان و تماشای کلیپ‌های عمومی آن‌ها در KICK ساخته شده است. هر بار که صفحه را باز یا تازه می‌کنید، کلیپ‌فا فهرست کانال‌های زنده را از [استریم‌فا](https://streamfa.com/) می‌گیرد و به ترتیب تعداد بیننده نشان می‌دهد.
+
+با «به‌روزرسانی دستی» ابتدا فهرست زنده تازه می‌شود. سپس کلیپ‌های ۲۴ ساعت گذشتهٔ کانال‌های جدید و ذخیره‌شده، حتی کانال‌هایی که حالا آفلاین‌اند، در مرورگرتان بررسی می‌شوند. آرشیو عمومی روزانه شش بار به‌روز می‌شود و هر کلیپ تا ۷۲ ساعت پس از ساخت در سایت می‌ماند.
+
+## How ClipFa works
+
+ClipFa helps you discover Persian-speaking KICK streamers and watch their public clips. Each time you open or reload the page, ClipFa gets the live channel list from [StreamFa](https://streamfa.com/) and ranks channels by viewer count.
+
+Manual refresh updates the live list first, then checks the past 24 hours of clips from newly discovered and previously saved channels, including those now offline. These results stay in your browser. The shared archive updates six times a day and keeps each clip for 72 hours after creation.
+
+## نسخهٔ عمومی
 
 نسخهٔ عمومی با GitHub Pages و [گردش کار ClipFa Pages](https://github.com/Ahmadramzy1/ClipFa/actions/workflows/pages.yml) اجرا می‌شود. زمان‌های برنامه‌ریزی‌شده در جدول پایین آمده‌اند. شروع کار در GitHub Actions ممکن است با تأخیر همراه باشد. برای به‌روزرسانی عمومی خارج از نوبت، مالک مخزن می‌تواند گزینهٔ Run workflow را بزند.
 
-در نسخهٔ عمومی دکمهٔ دستی با درخواست به KICK کلیپ‌های کانال‌های شناخته‌شده را برای همین مرورگر می‌گیرد. صفحه را تا پایان بررسی باز نگه دارید. تغییر فهرست استریمرها و نمایش عمومی نتیجه هنگام اجرای گردش کار اتفاق می‌افتد. دسترسی به استریم‌فا و KICK به شبکه و دسترس‌پذیری منبع وابسته است.
+نسخهٔ GitHub Pages فهرست عمومی [استریم‌فا](https://streamfa.com/) را از طریق [cors.dev](https://cors.dev/) می‌خواند. درخواست شامل نشانی عمومی فهرست و زمان است و بدون کوکی ارسال می‌شود. اگر دریافت ناموفق باشد، آخرین فهرست با اخطار نمایش داده می‌شود. کانال‌های تازه در همین مرورگر ذخیره می‌شوند. GitHub Actions و نسخهٔ سرور، فهرست عمومی را مستقیم از استریم‌فا می‌گیرند.
 
 فرایند انتشار از آخرین feed.json منتشرشده برای حفظ فهرست و آرشیو استفاده می‌کند. پوشهٔ data وارد گیت نمی‌شود. ساخت نسخهٔ محلی Pages با اجرای `node pages.mjs` در پوشهٔ پروژه انجام می‌شود. پوشهٔ dist را با HTTP سرو کنید. برای اجرای مستقل و به‌روزرسانی مستقیم سرور، از دستورهای زیر استفاده کنید.
 

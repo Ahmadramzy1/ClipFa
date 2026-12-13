@@ -28,8 +28,15 @@ result.clips=unexpired(result.clips)
 console.log('Live',result.channels.length,'tracked',result.registry.length,'clips',result.clips.length,'failed',result.failed)
 await cp('public','dist',{recursive:true})
 await copyFile('schedule.mjs','dist/schedule.js')
+// Keep browser module imports on the same release as the entry point.
+const version=process.env.GITHUB_SHA?.slice(0,12)||'local'
+for(const file of ['app.js','pages.js','live.js']){
+  const code=await readFile('public/'+file,'utf8')
+  await writeFile('dist/'+file,code.replace(/'(\.\/\w+\.js)'/g,(_,src)=>"'"+src+"?v="+version+"'"))
+}
 const html=(await readFile('public/index.html','utf8'))
+  .replace('./app.js','./app.js?v='+version)
   .replace('<html lang=', '<html data-pages lang=')
-  .replace('دکمهٔ به‌روزرسانی دستی همین کار را انجام می‌دهد.', 'دکمهٔ دستی کلیپ‌های کانال‌های شناخته‌شده را در همین مرورگر بررسی می‌کند. صفحه را تا پایان بررسی باز نگه دارید. فهرست عمومی و وضعیت زنده با اجرای GitHub Actions تغییر می‌کنند و ممکن است با تأخیر به‌روز شوند.')
+  .replace('دکمهٔ به‌روزرسانی دستی همین کار را انجام می‌دهد.', 'با هر بار باز کردن صفحه یا زدن دکمهٔ دستی، فهرست زندهٔ استریم‌فا از طریق cors.dev دریافت می‌شود. دکمهٔ دستی سپس کلیپ‌های کانال‌های تازه و ذخیره‌شده را در همین مرورگر بررسی می‌کند. برای دریافت کلیپ‌ها صفحه را باز نگه دارید. آرشیو عمومی با اجرای GitHub Actions به‌روز می‌شود.')
 await writeFile('dist/index.html',html)
 await writeFile('dist/feed.json',JSON.stringify(result))

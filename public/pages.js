@@ -1,19 +1,44 @@
 import {refresh,unexpired} from './core.js'
+import {fetchLive,mergeLive} from './live.js'
 import {nextRun} from './schedule.js'
 const cacheKey='clipfa.manual.v1'
-let local=null,published=null,lastRead=0
+const liveKey='clipfa.streamfa.v1'
+let local=null,published=null,lastRead=0,live=null,liveFailed=false,liveSeq=0
+try{
+  const cached=JSON.parse(localStorage.getItem(liveKey))
+  if(Array.isArray(cached?.channels)&&Array.isArray(cached?.registry))live=cached
+}catch{}
+async function updateLive(){
+  const seq=++liveSeq
+  try{
+    const snapshot=await fetchLive({pages:true})
+    if(seq!==liveSeq)return
+    live=mergeLive(live||{channels:[],registry:[],liveAt:0},snapshot)
+    liveFailed=false
+    try{localStorage.setItem(liveKey,JSON.stringify(live))}catch{}
+  }catch(e){
+    if(seq===liveSeq)liveFailed=true
+    console.warn('StreamFa',e.message)
+  }
+}
 try{local=JSON.parse(localStorage.getItem(cacheKey))}catch{}
 function save(){
   try{localStorage.setItem(cacheKey,JSON.stringify(local))}catch{}
 }
 export async function read(force=false){
   const now=Date.now()
+  const fresh=force?updateLive():null
   if(!published||force||now-lastRead>240000){
-    const r=await fetch('./feed.json?rev='+Math.floor(now/60000),{cache:'no-store'})
-    if(!r.ok)throw Error('Feed unavailable')
-    published=await r.json()
-    lastRead=now
+    try{
+      const r=await fetch('./feed.json?rev='+now,{cache:'no-store',signal:AbortSignal.timeout(15000)})
+      if(!r.ok)throw Error('Feed unavailable')
+      published=await r.json()
+      lastRead=now
+    }catch(error){
+      if(!published)throw error
+    }
   }
+  await fresh
   const out={...published,published:published.updated,next:nextRun(now),busy:false}
   if(local){
     local.clips=unexpired(local.clips,now)
@@ -27,10 +52,15 @@ export async function read(force=false){
   if(newer){
     for(const k of ['failed','checked','added','updated','attempt'])out[k]=local[k]
   }
-  return out
+  // "updated" may refer to a local clip scan, not the live channel timestamp.
+  out.liveAt=published.liveAt??published.updated
+  const merged=mergeLive(out,live)
+  if(liveFailed)merged.sourceError=true
+  return merged
 }
-export async function scanKnown(progress){
+export async function scanKnown(progress,onChannels){
   const old=await read(true)
+  onChannels(old)
   const {clips,updated,attempt,failed,checked,added}=await refresh(old,{discover:false,progress})
   local={clips,updated,attempt,failed,checked,added}
   save()
