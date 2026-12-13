@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c0d10">
+<title>کلیپ‌فا | کلیپ‌های کیک فارسی</title>
+<link rel="icon" href="./mark.svg">
+<link rel="preload" href="./fa.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./style.css">
+<script src="./app.js" defer></script>
+</head>
+<body>
+<header><div class="wrap top">
+<a class="brand" href="./" aria-label="کلیپ‌فا، خانه"><img src="./mark.svg" alt="" width="37" height="37"><span>کلیپ‌<em>فا</em></span></a>
+<nav aria-label="صفحات اصلی">
+<button data-tab="clips" class="active"><i data-i="clapperboard"></i>کلیپ‌ها</button>
+<button data-tab="live"><i data-i="radio"></i>استریمرها</button>
+<button data-tab="saved"><i data-i="bookmark"></i>ذخیره‌شده‌ها</button>
+</nav>
+<label class="search"><i data-i="search"></i><input id="search" type="search" placeholder="جستجوی کلیپ یا استریمر..." aria-label="جستجوی کلیپ یا استریمر"><kbd>/</kbd></label>
+<button class="icon" id="help" title="دربارهٔ کلیپ‌فا" aria-label="دربارهٔ کلیپ‌فا"><i data-i="circle-help"></i></button>
+</div></header>
+<main class="wrap">
+<section class="hero">
+<div class="art"></div>
+<div class="copy">
+<button id="liveCount" data-tab="live"><span class="dot"></span><span id="online">استریمرهای زنده</span><i data-i="chevron-left"></i></button>
+<h1>کلیپ‌های <em>کیک فارسی</em></h1>
+<p>از استریم‌های ۲۴ ساعت گذشته تا آرشیو سه‌روزهٔ کلیپ‌ها</p>
+<div class="syncRow">
+<button id="refresh" class="primary"><i data-i="refresh-cw"></i><span>به‌روزرسانی دستی</span></button>
+<button id="schedule" aria-label="برنامهٔ به‌روزرسانی به وقت تهران"><span id="stamp">در حال دریافت…</span><span id="upcoming"></span></button>
+</div>
+</div></section>
+<div id="activity" role="status" hidden></div>
+<div id="notice" role="status" hidden></div>
+<section>
+<div class="toolbar">
+<h2><span id="sectionTitle">کلیپ‌ها</span><small id="count"></small></h2>
+<div class="tabs" id="order">
+<button data-order="popular" class="selected"><i data-i="flame"></i>پربازدیدترین</button>
+<button data-order="recent"><i data-i="clock-3"></i>جدیدترین</button>
+</div>
+<div class="tabs" id="streamScope" hidden>
+<button data-scope="online" class="selected"><i data-i="radio"></i>زنده</button>
+<button data-scope="all"><i data-i="users"></i>همهٔ استریمرها</button>
+</div>
+<div class="actions">
+<label id="period" class="outline"><i data-i="calendar-days"></i><select id="range" aria-label="بازهٔ زمانی"><option value="1">۱ ساعت اخیر</option><option value="6">۶ ساعت اخیر</option><option value="24" selected>۲۴ ساعت اخیر</option><option value="72">۳ روز اخیر</option></select><i data-i="chevron-down"></i></label>
+<button class="outline" id="filters"><i data-i="sliders-horizontal"></i>فیلتر<span id="filterNum"></span></button>
+</div></div>
+<div id="current" hidden></div>
+<div id="grid" aria-live="polite"></div>
+<div id="empty" hidden><i data-i="clapperboard"></i><h3></h3><p></p><button class="outline" id="reset">پاک کردن فیلترها</button></div>
+<button class="outline" id="more" hidden>نمایش بیشتر<i data-i="chevron-down"></i></button>
+</section>
+</main>
+<footer class="wrap"><span>کلیپ‌فا</span> <span>کانال‌ها از <a href="https://streamfa.com/" target="_blank" rel="noopener">استریم‌فا</a> و کلیپ‌ها از <a href="https://kick.com/" target="_blank" rel="noopener">KICK</a></span></footer>
+<dialog id="filterBox"><form id="filterForm">
+<div class="bar"><h3>فیلترها</h3><button type="button" class="icon close" aria-label="بستن"><i data-i="x"></i></button></div>
+<label>دسته‌بندی<select id="category"></select></label>
+<label id="channelLabel">استریمر<select id="channel"></select></label>
+<label class="line"><input type="checkbox" id="marked">فقط عنوان‌های دارای Persian، Farsi یا فارسی</label>
+<label class="line" id="activeLabel"><input type="checkbox" id="activeOnly">فقط کانال‌های زنده در آخرین بررسی</label>
+<div class="bar"><button class="primary">اعمال فیلترها</button><button type="button" id="clear">حذف فیلترها</button></div>
+</form></dialog>
+<dialog id="about"><div class="bar"><h3>دربارهٔ کلیپ‌فا</h3><button class="icon close" aria-label="بستن"><i data-i="x"></i></button></div>
+<p>برنامهٔ روزانه به وقت تهران</p>
+<ul><li>عصر در ساعت‌های ۱۶:۰۰، ۱۶:۳۰ و ۱۷:۰۰</li><li>شب در ساعت‌های ۲۳:۰۰، ۲۳:۳۰ و ۰۰:۰۰ بامداد</li></ul>
+<p id="next"></p>
+<p>در هر نوبت، کانال‌های زندهٔ KICK از استریم‌فا به فهرست دائمی اضافه می‌شوند. کلیپ‌های عمومی ۲۴ ساعت گذشتهٔ تمام این کانال‌ها، حتی استریمرهای آفلاین، بررسی می‌شوند. دکمهٔ به‌روزرسانی دستی همین کار را انجام می‌دهد.</p>
+<p>وضعیت زنده و آمار بازدید مربوط به آخرین بررسی است. هر کلیپ ۷۲ ساعت بعد از ساخت، از آرشیو و نشانک‌ها حذف می‌شود. ویدیوها روی KICK می‌مانند.</p>
+<p id="summary"></p></dialog>
+<dialog id="player"><div class="bar"><h3 id="clipTitle"></h3><button class="icon close" aria-label="بستن پخش‌کننده"><i data-i="x"></i></button></div>
+<video playsinline controls preload="none" dir="ltr"></video>
+<a id="unavailable" target="_blank" rel="noopener" hidden><img alt=""><span><i data-i="play"></i>پخش در KICK</span></a>
+<p id="reason" hidden>پخش داخل سایت در دسترس نیست. روی تصویر بزنید تا صفحهٔ کلیپ در KICK باز شود.</p>
+<div class="bar details"><div id="author"></div><div class="tools"><button class="icon" id="save"></button><button class="icon" id="share" aria-label="کپی لینک کلیپ" title="کپی لینک کلیپ"><i data-i="link"></i></button><a class="primary" id="kick" target="_blank" rel="noopener">تماشا در KICK<i data-i="external-link"></i></a></div></div>
+<input readonly hidden id="shareUrl" dir="ltr" aria-label="نشانی کلیپ">
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

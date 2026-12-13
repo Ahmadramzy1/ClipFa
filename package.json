@@ -1,0 +1,8 @@
+{
+  "name": "clipfa",
+  "version": "1.1.0",
+  "type": "module",
+  "private": true,
+  "engines": {"node": ">=22"},
+  "scripts": {"start": "node server.mjs", "test": "node --test test.mjs", "sync": "node collector.mjs"}
+}
