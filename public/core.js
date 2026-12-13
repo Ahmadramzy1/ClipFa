@@ -57,7 +57,9 @@ export function unexpired(clips,now=Date.now()){
   return clips.filter(c=>c.created>now-RETENTION)
 }
 
-export async function scan(channel,get,now,accept){
+export async function scan(channel,get,now,accept,{previous,archive,onPage,clock=()=>now}={}){
+  const ids=[]
+  let head
   const base='https://kick.com/api/v2/channels/'+channel.slug
   const cutoff=now-DAY
   const cursors=new Set()
@@ -67,21 +69,31 @@ export async function scan(channel,get,now,accept){
     if(cursor)params.set('cursor',cursor)
     const body=await get(base+'/clips?'+params)
     if(!Array.isArray(body?.clips))throw Error('Invalid clip response')
+    const first=!cursor
+    if(first&&body.nextCursor)head=JSON.stringify([body.nextCursor,body.clips.map(c=>[c.id,c.created_at])])
+    const end=clock()
     for(const c of body.clips){
       const created=Date.parse(c.created_at)
-      if(!Number.isFinite(created)||created<cutoff||created>now||
+      if(!Number.isFinite(created)||created<cutoff||created>end||
         (c.privacy && c.privacy!=='public') || !/^clip_[a-z0-9_-]+$/i.test(c.id) ||
         (c.channel?.slug && c.channel.slug.toLowerCase()!==channel.slug))continue
+      ids.push(c.id)
       accept({id:c.id,slug:channel.slug,session:str(c.livestream_id),marked:channel.marked,created,
         title:str(c.title)||'کلیپ '+channel.name,name:str(c.channel?.username)||channel.name,
         avatar:media(c.channel?.profile_picture)||channel.avatar,category:str(c.category?.name)||channel.category,
         image:media(c.thumbnail_url),video:media(c.video_url||c.clip_url),duration:count(c.duration),
         views:count(c.view_count??c.views),creator:str(c.creator?.username)})
     }
+    onPage?.()
+    // Reuse a complete tail only after checking the whole first page and its cursor.
+    // Never extend the original validation time on a cache hit.
+    if(first&&head&&previous?.head===head&&now>=previous.at&&now-previous.at<10*60000&&
+       Array.isArray(previous.ids)&&previous.ids.length&&previous.ids.every(id=>archive.get(id)?.created>cutoff+10*60000))return previous
     cursor=body.nextCursor
     if(cursor && cursors.has(cursor))throw Error('Repeated clip cursor')
     cursors.add(cursor)
   }while(cursor)
+  if(head)return {head,ids,at:now}
 }
 export function retryDelay(header,now){
   const value=Number(header)
@@ -89,7 +101,10 @@ export function retryDelay(header,now){
   const date=Date.parse(header)
   return date>now ? date-now : 65000
 }
-export async function refresh(old,{get=getJSON,now=Date.now(),pause=850,progress=()=>{},wait=sleep,discover=true,onChannels=()=>{}}={}){
+export async function refresh(old,{get=getJSON,now,pause=250,progress=()=>{},wait=sleep,discover=true,onChannels=()=>{},onClips,cache=null}={}){
+  const clock=now===undefined?Date.now:()=>now
+  now=clock()
+  const tails=Object.create(null)
   let channels=old.channels,sourceError=false
   if(discover)try{channels=liveChannels(await get('https://streamfa.com/api/streams/live'))}
   catch(e){sourceError=true;console.warn('StreamFa',e.message)}
@@ -98,10 +113,17 @@ export async function refresh(old,{get=getJSON,now=Date.now(),pause=850,progress
   onChannels({channels,registry,liveAt,sourceError})
   const archive=new Map(unexpired(old.clips,now).map(c=>[c.id,c]))
   const online=new Set(channels.map(c=>c.slug))
-  const jobs=[...channels,...registry.filter(c=>!online.has(c.slug))]
+  const jobs=[...channels].sort((a,b)=>b.viewers-a.viewers)
+  jobs.push(...registry.filter(c=>!online.has(c.slug)))
+  const snapshot=()=>unexpired([...archive.values()],clock()).sort((a,b)=>b.created-a.created)
+  let dirty=false
+  function publish(){
+    if(dirty&&onClips)onClips(snapshot(),added)
+    dirty=false
+  }
   let failed=0,done=0,index=0,blocked=false,added=0
-  let nextStart=0,retryAt=0
-  const report=()=>progress({done,total:jobs.length,added,failed,retryAt})
+  let nextStart=0,retryAt=0,interval=pause,healthy=0,denied=0
+  const report=()=>progress({done,total:jobs.length,added,failed,retryAt,interval})
   // Share one rate limit across channels and every continuation page.
   async function request(url){
     for(let attempt=0;;attempt++){
@@ -109,14 +131,29 @@ export async function refresh(old,{get=getJSON,now=Date.now(),pause=850,progress
         await wait(Math.max(1,Math.max(nextStart,retryAt)-Date.now()))
       }
       if(blocked)throw Error('Paused')
-      nextStart=Date.now()+pause
-      try{return await get(url)}
+      nextStart=Date.now()+interval
+      try{
+        const result=await get(url)
+        denied=0
+        if(++healthy>=20){
+          interval=Math.max(pause,Math.floor(interval*0.85))
+          healthy=0
+        }
+        return result
+      }
       catch(e){
-        if(e.status!==429||attempt>=2)throw e
-        const delay=retryDelay(e.retryAfter,Date.now())
-        if(delay>15*60000)throw e
-        retryAt=Math.max(retryAt,Date.now()+delay)
+        if(e.status===403&&++denied>=3)blocked=true
+        if(e.status!==429&&!(e.status>=500||e.name==='TimeoutError'||e instanceof TypeError))throw e
+        healthy=0
+        interval=Math.min(3000,Math.ceil(interval*(e.status===429?2:1.25)))
+        nextStart=Math.max(nextStart,Date.now()+interval)
+        if(e.status===429){
+          const delay=retryDelay(e.retryAfter,Date.now())
+          retryAt=Math.max(retryAt,Date.now()+delay)
+          if(delay>15*60000||attempt>=2)blocked=true
+        }
         report()
+        if(blocked||attempt>=2)throw e
       }
     }
   }
@@ -126,13 +163,14 @@ export async function refresh(old,{get=getJSON,now=Date.now(),pause=850,progress
       const ch=jobs[index++]
       if(blocked){failed++;done++;continue}
       try{
-        await scan(ch,request,now,item=>{
-          if(!archive.has(item.id))added++
+        const tail=await scan(ch,request,now,item=>{
+          if(!archive.has(item.id)){added++;dirty=true}
           archive.set(item.id,item)
-        })
+        },{previous:cache?.[ch.slug],archive,onPage:publish,clock})
+        if(cache&&tail)tails[ch.slug]=tail
       }catch(e){
         failed++
-        if(e.status===429||e.status===403||(!discover&&e instanceof TypeError&&done<3))blocked=true
+        if(!discover&&e instanceof TypeError&&failed>=3&&failed===done+1)blocked=true
         console.warn(ch.slug,e.message)
       }
       done++
@@ -140,7 +178,7 @@ export async function refresh(old,{get=getJSON,now=Date.now(),pause=850,progress
     }
   }
   await Promise.all(Array.from({length:3},worker))
-  const clips=[...archive.values()].sort((a,b)=>b.created-a.created)
+  const clips=snapshot()
   const success=jobs.length?failed<jobs.length:!sourceError
-  return {channels,registry,liveAt,clips,updated:success?now:old.updated,attempt:now,sourceError,failed,added,checked:jobs.length}
+  return {...(cache?{tails}:{}),channels,registry,liveAt,clips,updated:success?now:old.updated,attempt:now,sourceError,failed,added,checked:jobs.length}
 }

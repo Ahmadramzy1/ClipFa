@@ -246,6 +246,7 @@ $('#refresh').onclick=async()=>{
      await client.scanKnown(p=>{
        status.textContent='بررسی '+num(p.done)+' از '+num(p.total)+' کانال در این مرورگر · '+num(p.added)+' کلیپ جدید'
        if(p.retryAt>Date.now())status.textContent+=' · مکث به درخواست KICK'
+       else if(p.interval>250)status.textContent+=' · کاهش موقت سرعت'
      },snapshot=>{
        data=snapshot
        showLive()
@@ -317,7 +318,7 @@ async function update(fresh=false){
   refreshState(data.busy)
   const problems=[]
   if(pages&&data.published&&Date.now()-data.published>18*3600000)problems.push('فهرست عمومی دیر به‌روز شده است. برای بررسی کانال‌های شناخته‌شده، به‌روزرسانی دستی را بزنید.')
-  if(data.storageError)problems.push('ثبت اطلاعات روی سرور انجام نشد.')
+  if(data.storageError)problems.push(pages?'ذخیرهٔ نتایج در این مرورگر انجام نشد.':'ثبت اطلاعات روی سرور انجام نشد.')
   if(data.sourceError)problems.push('فهرست جدید استریم‌فا در دسترس نیست. آخرین فهرست ذخیره‌شده نمایش داده می‌شود.')
   if(data.failed&&!data.busy)problems.push('دریافت کلیپ برای '+num(data.failed)+' کانال کامل نشد. اطلاعات قبلی حفظ شده است.')
   $('#notice').hidden=!problems.length

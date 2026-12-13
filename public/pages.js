@@ -3,6 +3,7 @@ import {fetchLive,mergeLive} from './live.js'
 import {nextRun} from './schedule.js'
 const cacheKey='clipfa.manual.v1'
 const liveKey='clipfa.streamfa.v1'
+let storageError=false
 let local=null,published=null,lastRead=0,live=null,liveFailed=false,liveSeq=0
 try{
   const cached=JSON.parse(localStorage.getItem(liveKey))
@@ -23,7 +24,8 @@ async function updateLive(){
 }
 try{local=JSON.parse(localStorage.getItem(cacheKey))}catch{}
 function save(){
-  try{localStorage.setItem(cacheKey,JSON.stringify(local))}catch{}
+  try{localStorage.setItem(cacheKey,JSON.stringify(local));storageError=false}
+  catch{storageError=true}
 }
 export async function read(force=false){
   const now=Date.now()
@@ -56,12 +58,21 @@ export async function read(force=false){
   out.liveAt=published.liveAt??published.updated
   const merged=mergeLive(out,live)
   if(liveFailed)merged.sourceError=true
+  merged.storageError=storageError
   return merged
 }
 export async function scanKnown(progress,onChannels){
   const old=await read(true)
   onChannels(old)
-  const {clips,updated,attempt,failed,checked,added}=await refresh(old,{discover:false,progress})
-  local={clips,updated,attempt,failed,checked,added}
+  const cache=local?.tails||{}
+  const started=Date.now()
+  const result=await refresh(old,{discover:false,progress,cache,onClips(clips,added){
+    // Persist each new page before starting the next one, even if the tab closes.
+    local={clips,added,attempt:started,updated:old.updated,failed:0,checked:0}
+    save()
+    onChannels({...old,clips,added,storageError})
+  }})
+  const {clips,updated,attempt,failed,checked,added,tails}=result
+  local={clips,updated,attempt,failed,checked,added,tails}
   save()
 }

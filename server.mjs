@@ -15,7 +15,7 @@ function serialize(task){
 }
 const clock=scheduler(Date.now(),()=>serialize(async()=>{
   try{
-    const next=await sync(state,p=>progress=p,listing=>{state=mergeLive(state,listing)})
+    const next=await sync(state,p=>progress=p,listing=>{state=mergeLive(state,listing)},clips=>{state={...state,clips}})
     state=mergeLive(next,state)
     storageError=false
   }finally{progress=null}

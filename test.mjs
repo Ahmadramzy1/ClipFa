@@ -196,3 +196,65 @@ test('Pages reload and manual refresh request StreamFa before scanning clips and
  assert.equal(quiet.channels.length,0)
  assert.equal(quiet.registry.length,2)
 })
+
+test('Manual scans reuse only verified tails, expire them and recover late arrivals',async()=>{
+ const base={...empty,channels:liveChannels([channel('a')])}
+ let head='a',late=false,requests=0
+ const get=async url=>{
+   requests++
+   return url.includes('cursor=')?{clips:late?[clip('late'),clip('b')]:[clip('b')]}:{clips:[clip(head)],nextCursor:'tail'}
+ }
+ const check=(old,minutes,cache=old.tails||{})=>refresh(old,{discover:false,get,pause:0,now:now+minutes*60000,cache})
+ const first=await check(base,0)
+ const second=await check(first,4)
+ assert.equal(requests,3)
+ assert.equal(second.tails.a.at,now)
+ late=true
+ const third=await check(second,10)
+ assert.equal(third.added,1)
+ head='new'
+ await check(third,11)
+ assert.equal(requests,7)
+ await check({...third,clips:[]},11)
+ assert.equal(requests,9)
+ await check(third,12,null)
+ assert.equal(requests,11)
+})
+test('Incomplete pagination publishes immediately and cannot suppress a later retry',async()=>{
+ const order=[]
+ const base={...empty,channels:liveChannels([channel('a')])}
+ const first=await refresh(base,{now,pause:0,discover:false,cache:{},get:async u=>{
+   if(u.includes('cursor=')){order.push('next');throw Error('interrupt')}
+   return {clips:[clip('1')],nextCursor:'tail'}
+ },onClips:clips=>order.push(clips[0].id)})
+ assert.deepEqual(order,['clip_1','next'])
+ assert.equal(first.failed,1)
+ assert.equal(first.tails.a,undefined)
+ const retry=await refresh(first,{now,pause:0,discover:false,cache:first.tails,get:async u=>
+   u.includes('cursor=')?{clips:[clip('2')]}:{clips:[clip('1')],nextCursor:'tail'}})
+ assert.equal(retry.clips.length,2)
+ assert.equal(retry.added,1)
+})
+test('Highest viewer count first, offline last, isolated denial does not skip other channels',async()=>{
+ const order=[]
+ const base={...empty,channels:[{slug:'small',viewers:1},{slug:'big',viewers:100}],registry:[{slug:'saved'}]}
+ const result=await refresh(base,{discover:false,now,pause:0,get:async u=>{
+   const slug=new URL(u).pathname.split('/')[4]
+   order.push(slug)
+   if(slug==='big')throw Object.assign(Error('forbidden'),{status:403})
+   return {clips:[clip(slug)]}
+ }})
+ assert.deepEqual(order,['big','small','saved'])
+ assert.equal(result.failed,1)
+ assert.equal(result.added,2)
+})
+test('Shared pacing backs off and gradually speeds up after healthy responses',async()=>{
+ let count=0
+ const intervals=[]
+ const result=await refresh({...empty,channels:[{slug:'a'}]},{now,pause:5,discover:false,progress:p=>intervals.push(p.interval),get:async()=>{
+   if(!count++)throw Object.assign(Error('slow'),{status:429,retryAfter:'0.001'})
+   return {clips:[],nextCursor:count<=20?String(count):null}
+ }})
+ assert.equal(result.failed,0)
+ assert.deepEqual(intervals,[5,10,8])
+})

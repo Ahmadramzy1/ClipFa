@@ -16,8 +16,8 @@ export async function persist(state){
   await writeFile(target+'.tmp',JSON.stringify(state))
   await rename(target+'.tmp',target)
 }
-export async function sync(old,progress,onChannels){
-  const next=await refresh(old,{progress,onChannels})
+export async function sync(old,progress,onChannels,onClips){
+  const next=await refresh(old,{progress,onChannels,onClips})
   next.clips=unexpired(next.clips)
   await persist(next)
   console.log(new Date().toISOString(),next.channels.length,'live,',next.registry.length,'tracked,',next.clips.length,'clips,',next.added,'new,',next.failed,'failed')
