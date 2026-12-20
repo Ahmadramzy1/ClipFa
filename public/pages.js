@@ -66,7 +66,7 @@ export async function scanKnown(progress,onChannels){
   onChannels(old)
   const cache=local?.tails||{}
   const started=Date.now()
-  const result=await refresh(old,{discover:false,progress,cache,onClips(clips,added){
+  const result=await refresh(old,{discover:false,pages:true,progress,cache,onClips(clips,added){
     // Persist each new page before starting the next one, even if the tab closes.
     local={clips,added,attempt:started,updated:old.updated,failed:0,checked:0}
     save()

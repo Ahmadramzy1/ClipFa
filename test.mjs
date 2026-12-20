@@ -1,13 +1,34 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {empty,liveChannels,refresh,HOUR,unexpired,retryDelay} from './collector.mjs'
+import {empty,liveChannels,refresh as refreshKick,HOUR,unexpired,retryDelay} from './collector.mjs'
+
+// Keep scenario fixtures keyed by slug while exercising the numeric channel API.
+const ids=new Map()
+function idFor(slug){
+ if(!ids.has(slug))ids.set(slug,ids.size+1)
+ return ids.get(slug)
+}
+function refresh(old,{get,...opts}){
+ return refreshKick(old,{...opts,get:async url=>{
+   const u=new URL(url)
+   if(u.hostname==='streamfa.com')return get(url)
+   if(u.hostname==='kick.com'){
+     const slug=u.pathname.split('/').at(-1)
+     return {slug,id:idFor(slug)}
+   }
+   assert.equal(u.hostname,'web.kick.com')
+   const slug=[...ids].find(([,id])=>id===Number(u.pathname.split('/')[4]))[0]
+   const page=await get('https://web.kick.com/api/v1/channels/'+slug+'/clips'+u.search)
+   return {data:{clips:page.clips,cursor:page.nextCursor}}
+ }})
+}
 
 const now=Date.parse('2026-12-13T14:00:00Z')
 const iso=t=>new Date(t).toISOString()
 const channel=(slug,title='FaRsI',count=13)=>({display_name:slug,platforms:[
  {platform:'kick',stream_url:'https://kick.com/'+slug,title,viewer_count:count,started_at:iso(now-HOUR)},
  {platform:'twitch',stream_url:'https://twitch.tv/'+slug}]})
-const clip=(id,session='45',views=0)=>({id:'clip_'+id,privacy:'public',livestream_id:session,views,created_at:iso(now-60000)})
+const clip=(id,session='45',views=0)=>({id:'clip_'+id,privacy:'public',livestream_id:session,views_count:views,created_at:iso(now-60000)})
 const run=(old,get,time=now)=>refresh(old,{get,now:time,pause:0})
 test('Only Kick, deduplicate, detect Persian titles and rank by viewers',()=>{
  const ch=liveChannels([channel('one'),channel('two','GTA',60),channel('One'),channel('uk','[PERSIAN]'),channel('fa','فارسی'),channel('bad/other')])
@@ -131,7 +152,7 @@ test('Clip phase uses the refreshed list without repeating discovery',async()=>{
    visited.push(new URL(u).hostname)
    return {clips:[clip(u.includes('/saved/')?'past':'current')]}
  }})
- assert.deepEqual(visited,['kick.com','kick.com'])
+ assert.deepEqual(visited,['web.kick.com','web.kick.com'])
  assert.equal(manual.added,2)
  assert.equal(manual.registry.length,2)
  assert.equal(manual.channels.length,1)
@@ -159,12 +180,22 @@ test('Pages reload and manual refresh request StreamFa before scanning clips and
  }
  const calls=[],storage=new Map()
  const response=body=>({ok:true,json:async()=>body})
- let rows=[channel('first')]
+ const stream=slug=>{
+   const row=channel(slug)
+   row.platforms[0].thumbnail_url='https://web.kick.com/api/v1/channels/'+idFor(slug)+'/thumbnail.jpeg?height=720'
+   return row
+ }
+ let rows=[stream('first')]
  t.mock.method(globalThis,'fetch',async(url,options)=>{
    if(url.startsWith('./feed.json'))return response(empty)
    if(url.startsWith('https://kick.com/')){
-     calls.push(new URL(url).pathname.split('/')[4])
-     return response({clips:[]})
+     const slug=new URL(url).pathname.split('/').at(-1)
+     return response({id:idFor(slug),slug})
+   }
+   if(url.startsWith('https://proxy.cors.dev/https://web.kick.com/')){
+     const id=Number(url.split('/channels/')[1].split('/')[0])
+     calls.push([...ids].find(pair=>pair[1]===id)[0])
+     return response({data:{clips:[]}})
    }
    assert.match(url,/^https:\/\/proxy\.cors\.dev\/https:\/\/streamfa\.com\/api\/streams\/live\?ts=\d+$/)
    assert.equal(options.cache,'no-store')
@@ -178,7 +209,7 @@ test('Pages reload and manual refresh request StreamFa before scanning clips and
  const path=pathToFileURL(join(dir,'pages.js')).href
  const page=await import(path)
  assert.equal((await page.read(true)).channels[0].slug,'first')
- rows=[channel('second')]
+ rows=[stream('second')]
  await page.scanKnown(()=>{},state=>{
    calls.push('render')
    assert.deepEqual(state.channels.map(c=>c.slug),['second'])
@@ -251,10 +282,29 @@ test('Highest viewer count first, offline last, isolated denial does not skip ot
 test('Shared pacing backs off and gradually speeds up after healthy responses',async()=>{
  let count=0
  const intervals=[]
- const result=await refresh({...empty,channels:[{slug:'a'}]},{now,pause:5,discover:false,progress:p=>intervals.push(p.interval),get:async()=>{
+ const result=await refresh({...empty,channels:[{slug:'a',channelId:idFor('a')}]},{now,pause:5,discover:false,progress:p=>intervals.push(p.interval),get:async()=>{
    if(!count++)throw Object.assign(Error('slow'),{status:429,retryAfter:'0.001'})
    return {clips:[],nextCursor:count<=20?String(count):null}
  }})
  assert.equal(result.failed,0)
  assert.deepEqual(intervals,[5,10,8])
+})
+
+test('Kick Web clips use the numeric ID, encoded cursor and accurate 24h cutoff',async()=>{
+ const requests=[]
+ const result=await refreshKick({...empty,registry:[{slug:'saved'}]},{discover:false,now,pause:0,get:async url=>{
+   requests.push(url)
+   if(requests.length===1)return {slug:'saved',id:7608630}
+   if(requests.length===2)return {data:{clips:[{...clip('fresh'),views_count:32,playback_url:'https://clips.kick.com/a.m3u8'}],cursor:'ab+/='}}
+   if(requests.length===3)return {data:{clips:[clip('last'),{...clip('older'),created_at:iso(now-25*HOUR)}],cursor:'more'}}
+   return {data:{clips:[{...clip('oldest'),created_at:iso(now-30*HOUR)}],cursor:'older'}}
+ }})
+ assert.equal(requests.length,4)
+ assert.equal(requests[1],'https://web.kick.com/api/v1/channels/7608630/clips?sort=date&time=day')
+ assert.equal(new URL(requests[2]).searchParams.get('cursor'),'ab+/=')
+ assert.equal(result.registry[0].channelId,7608630)
+ assert.equal(result.failed,0)
+ assert.equal(result.clips.length,2)
+ assert.equal(result.clips[0].video,'https://clips.kick.com/a.m3u8')
+ assert.equal(result.clips[0].views,32)
 })

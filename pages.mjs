@@ -20,8 +20,9 @@ else if(initial&&process.env.GITHUB_EVENT_NAME==='push'){
 }
 if(!Array.isArray(previous.clips)||!Array.isArray(previous.registry))throw Error('Invalid starting state')
 let result=previous
-if(base && (process.env.GITHUB_EVENT_NAME!=='push'||!previous.updated)){
+if(base && (process.env.GITHUB_EVENT_NAME!=='push'||!previous.updated||!unexpired(previous.clips).length)){
   result=await refresh(previous,{progress:p=>{if(p.done%25===0)console.log(p.done,'/',p.total)}})
+  if(!result.clips.length&&result.checked>100)throw Error('Empty Kick archive across all channels. Check clip responses before publishing.')
   if(result.sourceError||result.failed)console.log('::warning::StreamFa unavailable: '+result.sourceError+', failed channels: '+result.failed)
 }
 result.clips=unexpired(result.clips)

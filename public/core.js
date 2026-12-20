@@ -24,6 +24,10 @@ function media(value){
   } catch{}
   return ''
 }
+function channelNumber(c){
+  const id=c.channelId||/^https:\/\/web\.kick\.com\/api\/v1\/channels\/(\d+)\//.exec(c.thumbnail)?.[1]
+  return /^[1-9]\d{0,14}$/.test(id)?Number(id):undefined
+}
 export function liveChannels(list){
   if(!Array.isArray(list))throw Error('Invalid live list')
   const all=new Map()
@@ -33,7 +37,7 @@ export function liveChannels(list){
       const slug=/^https:\/\/(?:www\.)?kick\.com\/([\w-]+)\/?$/i.exec(p.stream_url)?.[1].toLowerCase()
       if(!slug)continue
       const title=str(p.title,500)
-      all.set(slug,{slug,title,marked:/persian|farsi|فارسی/i.test(title),name:str(row.display_name)||slug,
+      all.set(slug,{slug,title,channelId:channelNumber({thumbnail:p.thumbnail_url}),marked:/persian|farsi|فارسی/i.test(title),name:str(row.display_name)||slug,
         avatar:media(p.avatar_url),category:str(p.category),thumbnail:media(p.thumbnail_url),
         start:Date.parse(p.started_at)||0,viewers:count(p.viewer_count)})
     }
@@ -48,7 +52,8 @@ export function registryFor(old,channels,now){
     const slug=c.slug?.toLowerCase()
     if(!slug||!/^[\w-]+$/.test(slug))continue
     const {name,avatar,category,marked}=c
-    seen.set(slug,{slug,name,avatar,category,marked,lastSeen:c.lastSeen||old.updated||now})
+    const channelId=channelNumber(c)||seen.get(slug)?.channelId
+    seen.set(slug,{slug,name,avatar,category,marked,channelId,lastSeen:c.lastSeen||old.updated||now})
   }
   for(const ch of channels)seen.get(ch.slug).lastSeen=now
   return [...seen.values()].sort((a,b)=>b.lastSeen-a.lastSeen||a.slug.localeCompare(b.slug))
@@ -57,20 +62,30 @@ export function unexpired(clips,now=Date.now()){
   return clips.filter(c=>c.created>now-RETENTION)
 }
 
-export async function scan(channel,get,now,accept,{previous,archive,onPage,clock=()=>now}={}){
+export async function scan(channel,get,now,accept,{previous,archive,onPage,clock=()=>now,pages=false,entry=channel}={}){
   const ids=[]
   let head
-  const base='https://kick.com/api/v2/channels/'+channel.slug
+  let id=channelNumber(channel)||channelNumber(entry)
+  if(!id){
+    const info=await get('https://kick.com/api/v2/channels/'+encodeURIComponent(channel.slug))
+    id=channelNumber({channelId:info?.id})
+    if(!id||info.slug?.toLowerCase()!==channel.slug)throw Error('Invalid Kick channel')
+  }
+  entry.channelId=id
+  const base=(pages?'https://proxy.cors.dev/':'')+'https://web.kick.com/api/v1/channels/'+id
   const cutoff=now-DAY
   const cursors=new Set()
   let cursor=''
   do{
     const params=new URLSearchParams({sort:'date',time:'day'})
     if(cursor)params.set('cursor',cursor)
-    const body=await get(base+'/clips?'+params)
+    const response=await get(base+'/clips?'+params)
+    const body=response?.data
     if(!Array.isArray(body?.clips))throw Error('Invalid clip response')
+    if(body.clips.some(c=>c.channel?.id&&Number(c.channel.id)!==id))throw Error('Kick channel mismatch')
+    const next=body.cursor
     const first=!cursor
-    if(first&&body.nextCursor)head=JSON.stringify([body.nextCursor,body.clips.map(c=>[c.id,c.created_at])])
+    if(first&&next)head=JSON.stringify([id,next,body.clips.map(c=>[c.id,c.created_at])])
     const end=clock()
     for(const c of body.clips){
       const created=Date.parse(c.created_at)
@@ -81,15 +96,17 @@ export async function scan(channel,get,now,accept,{previous,archive,onPage,clock
       accept({id:c.id,slug:channel.slug,session:str(c.livestream_id),marked:channel.marked,created,
         title:str(c.title)||'کلیپ '+channel.name,name:str(c.channel?.username)||channel.name,
         avatar:media(c.channel?.profile_picture)||channel.avatar,category:str(c.category?.name)||channel.category,
-        image:media(c.thumbnail_url),video:media(c.video_url||c.clip_url),duration:count(c.duration),
-        views:count(c.view_count??c.views),creator:str(c.creator?.username)})
+        image:media(c.thumbnail_url),video:media(c.playback_url||c.video_url||c.clip_url),duration:count(c.duration),
+        views:count(c.views_count??c.view_count??c.views),creator:str(c.creator?.username)})
     }
     onPage?.()
     // Reuse a complete tail only after checking the whole first page and its cursor.
     // Never extend the original validation time on a cache hit.
     if(first&&head&&previous?.head===head&&now>=previous.at&&now-previous.at<10*60000&&
        Array.isArray(previous.ids)&&previous.ids.length&&previous.ids.every(id=>archive.get(id)?.created>cutoff+10*60000))return previous
-    cursor=body.nextCursor
+    // Kick may return older clips even with time=day. Stop after a fully old page.
+    if(body.clips.length&&body.clips.every(c=>Date.parse(c.created_at)<cutoff))break
+    cursor=next
     if(cursor && cursors.has(cursor))throw Error('Repeated clip cursor')
     cursors.add(cursor)
   }while(cursor)
@@ -101,7 +118,7 @@ export function retryDelay(header,now){
   const date=Date.parse(header)
   return date>now ? date-now : 65000
 }
-export async function refresh(old,{get=getJSON,now,pause=250,progress=()=>{},wait=sleep,discover=true,onChannels=()=>{},onClips,cache=null}={}){
+export async function refresh(old,{get=getJSON,now,pause=250,progress=()=>{},wait=sleep,discover=true,onChannels=()=>{},onClips,cache=null,pages=false}={}){
   const clock=now===undefined?Date.now:()=>now
   now=clock()
   const tails=Object.create(null)
@@ -109,6 +126,7 @@ export async function refresh(old,{get=getJSON,now,pause=250,progress=()=>{},wai
   if(discover)try{channels=liveChannels(await get('https://streamfa.com/api/streams/live'))}
   catch(e){sourceError=true;console.warn('StreamFa',e.message)}
   const registry=registryFor(old,sourceError||!discover?[]:channels,now)
+  const entries=new Map(registry.map(c=>[c.slug,c]))
   const liveAt=discover&&!sourceError?now:old.liveAt||old.updated
   onChannels({channels,registry,liveAt,sourceError})
   const archive=new Map(unexpired(old.clips,now).map(c=>[c.id,c]))
@@ -166,7 +184,7 @@ export async function refresh(old,{get=getJSON,now,pause=250,progress=()=>{},wai
         const tail=await scan(ch,request,now,item=>{
           if(!archive.has(item.id)){added++;dirty=true}
           archive.set(item.id,item)
-        },{previous:cache?.[ch.slug],archive,onPage:publish,clock})
+        },{previous:cache?.[ch.slug],archive,onPage:publish,clock,pages,entry:entries.get(ch.slug)})
         if(cache&&tail)tails[ch.slug]=tail
       }catch(e){
         failed++

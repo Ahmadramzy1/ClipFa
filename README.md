@@ -12,11 +12,15 @@ ClipFa helps you discover Persian-speaking KICK streamers and watch their public
 
 Manual refresh updates the live list first, then checks the past 24 hours of clips from newly discovered and previously saved channels, including those now offline. These results stay in your browser. The shared archive updates six times a day and keeps each clip for 72 hours after creation.
 
+GitHub Pages uses cors.dev for public StreamFa listings and public KICK clip metadata. Scheduled builds contact KICK directly. Both rely on the same listing used by KICK's website, which can change.
+
 در رفرش دستی، اول کانال‌های زنده به ترتیب تعداد بیننده و بعد بقیهٔ کانال‌های ذخیره‌شده بررسی می‌شوند. فاصلهٔ شروع درخواست‌ها از ۲۵۰ میلی‌ثانیه آغاز می‌شود و با محدودیت KICK افزایش می‌یابد. کلیپ‌های تازه با دریافت هر صفحه نمایش داده و در مرورگر ذخیره می‌شوند. برای بررسی همهٔ کانال‌ها صفحه را تا پایان باز نگه دارید.
 
 صفحهٔ اول هر کانال همیشه بررسی می‌شود. در رفرش دستی، اگر صفحهٔ اول و نشانگر صفحهٔ بعد تغییر نکرده باشند، نتایج کامل صفحات بعدی تا ۱۰ دقیقه قابل استفاده‌اند. کلیپی که دیرتر در صفحات قدیمی ظاهر شود ممکن است در بررسی کامل بعدی دیده شود. در هر نوبت خودکار همهٔ صفحات دوباره درخواست می‌شوند.
 
 ## نسخهٔ عمومی
+
+در رفرش دستی، مرورگر فهرست عمومی کلیپ‌های KICK را با شناسهٔ عددی کانال از طریق cors.dev و بدون کوکی دریافت می‌کند. در اجرای خودکار، سرور گیت‌هاب مستقیم به KICK وصل می‌شود. اگر آرشیو پس از بررسی بیش از ۱۰۰ کانال کاملاً خالی باشد، انتشار متوقف می‌شود تا خطا در GitHub Actions دیده شود.
 
 نسخهٔ عمومی با GitHub Pages و [گردش کار ClipFa Pages](https://github.com/Ahmadramzy1/ClipFa/actions/workflows/pages.yml) اجرا می‌شود. زمان‌های برنامه‌ریزی‌شده در جدول پایین آمده‌اند. شروع کار در GitHub Actions ممکن است با تأخیر همراه باشد. برای به‌روزرسانی عمومی خارج از نوبت، مالک مخزن می‌تواند گزینهٔ Run workflow را بزند.
 
